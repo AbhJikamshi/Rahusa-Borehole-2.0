@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="100" fill="#023E8A"/>
+  <path d="M256 100 C256 100 140 260 140 330 C140 393 192 440 256 440 C320 440 372 393 372 330 C372 260 256 100 256 100Z" fill="#00B4D8"/>
+  <path d="M256 170 C256 170 180 280 180 330 C180 362 195 390 220 408" stroke="#90E0EF" stroke-width="12" stroke-linecap="round" fill="none" opacity="0.6"/>
+  <text x="256" y="490" text-anchor="middle" font-family="sans-serif" font-size="40" font-weight="bold" fill="#CAF0F8" opacity="0.0">WSM</text>
+</svg>

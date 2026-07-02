@@ -1,0 +1,1421 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1.0,viewport-fit=cover"/>
+  <meta name="theme-color" content="#0077B6"/>
+  <meta name="apple-mobile-web-app-capable" content="yes"/>
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+  <meta name="apple-mobile-web-app-title" content="WaterSales"/>
+  <meta name="description" content="Track water sales, expenses and profits — works offline"/>
+  <title>Water Sales Manager</title>
+  <link rel="manifest" href="manifest.json"/>
+  <link rel="apple-touch-icon" href="icons/icon.svg"/>
+  <link rel="preconnect" href="https://fonts.googleapis.com"/>
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet"/>
+  <style>
+    *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+    html,body{height:100%;overflow-x:hidden;background:#023E8A}
+    body{font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
+         -webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent;
+         overscroll-behavior:none}
+    #root{min-height:100dvh;padding-bottom:env(safe-area-inset-bottom)}
+    #splash{position:fixed;inset:0;
+            background:linear-gradient(160deg,#023E8A 0%,#0077B6 100%);
+            display:flex;flex-direction:column;align-items:center;justify-content:center;
+            z-index:9999;transition:opacity .4s ease}
+    #splash.out{opacity:0;pointer-events:none}
+    .drop{width:90px;height:90px;margin-bottom:22px;
+          animation:bob 1.4s ease-in-out infinite alternate}
+    @keyframes bob{from{transform:translateY(-8px)}to{transform:translateY(8px)}}
+    .splash-title{color:#fff;font-size:24px;font-weight:800}
+    .splash-sub{color:rgba(255,255,255,.6);font-size:13px;margin-top:7px}
+    .splash-bar{margin-top:34px;width:44px;height:3px;
+                background:rgba(255,255,255,.15);border-radius:2px;overflow:hidden}
+    .splash-bar::after{content:'';display:block;width:40%;height:100%;
+      background:#90E0EF;border-radius:2px;animation:slide 1s ease infinite}
+    @keyframes slide{0%{transform:translateX(-100%)}100%{transform:translateX(350%)}}
+    input[type="date"]{color-scheme:light}
+    ::-webkit-scrollbar{width:3px}
+    ::-webkit-scrollbar-thumb{background:#90E0EF;border-radius:2px}
+    button{user-select:none;-webkit-user-select:none}
+  </style>
+</head>
+<body>
+
+<div id="splash">
+  <svg class="drop" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+    <path d="M50 8C50 8 18 52 18 67C18 85 33 94 50 94C67 94 82 85 82 67C82 52 50 8 50 8Z" fill="#00B4D8"/>
+    <path d="M35 63C35 63 33 72 38 79" stroke="#CAF0F8" stroke-width="3.5" stroke-linecap="round" fill="none" opacity="0.65"/>
+  </svg>
+  <div class="splash-title">Water Sales Manager</div>
+  <div class="splash-sub">Loading…</div>
+  <div class="splash-bar"></div>
+</div>
+
+<div id="root"></div>
+
+<script>
+/* ── FULLY OFFLINE — no CDN, no internet required after install ──────── */
+
+function hideSplash() {
+  var s = document.getElementById('splash');
+  if (s) { s.classList.add('out'); setTimeout(function(){ if(s.parentNode) s.parentNode.removeChild(s); }, 450); }
+}
+
+function showError(msg, stack) {
+  hideSplash();
+  document.getElementById('root').innerHTML =
+    '<div style="padding:24px;font-family:sans-serif;background:#fff;min-height:100vh">' +
+    '<div style="font-size:32px;margin-bottom:12px">⚠️</div>' +
+    '<b style="color:#EF476F;font-size:16px">App error</b>' +
+    '<p style="margin:10px 0;font-size:13px;color:#666">Refresh the page or clear your browser cache.</p>' +
+    '<pre style="font-size:11px;background:#f5f5f5;padding:12px;border-radius:8px;' +
+    'white-space:pre-wrap;color:#333;overflow:auto">' + msg +
+    (stack ? '\n\n' + stack : '') + '</pre></div>';
+}
+
+try {
+
+// ── Minimal React runtime (no CDN needed) ─────────────────────────────
+
+/* ── Minimal React-compatible runtime ───────────────────────────────────
+   Implements: React.createElement, React.Fragment, React.useState,
+               React.useCallback, ReactDOM.createRoot
+   No external dependencies. ~6KB minified.                              */
+
+var React = (function () {
+  var _FRAG = '__frag__';
+  var _active = null, _hi = 0;      // current component, hook index
+
+  function createElement(type, props) {
+    var ch = [];
+    for (var i = 2; i < arguments.length; i++) _collect(ch, arguments[i]);
+    return {
+      T: (type && type._frag) ? _FRAG : type,
+      P: props || {},
+      K: (props && props.key != null) ? '' + props.key : null,
+      C: ch
+    };
+  }
+
+  function _collect(arr, n) {
+    if (n == null || n === false || n === true) return;
+    if (Array.isArray(n)) { n.forEach(function(x) { _collect(arr, x); }); }
+    else arr.push(n);
+  }
+
+  var Fragment = { _frag: true };
+
+  function useState(init) {
+    var c = _active, i = _hi++;
+    if (!c.H[i]) c.H[i] = { v: typeof init === 'function' ? init() : init };
+    var h = c.H[i];
+    return [h.v, function(v) {
+      var nv = typeof v === 'function' ? v(h.v) : v;
+      if (nv !== h.v) { h.v = nv; _queue(c); }
+    }];
+  }
+
+  function useCallback(fn, deps) {
+    var c = _active, i = _hi++;
+    if (!c.H[i]) c.H[i] = { fn: fn, d: [] };
+    var h = c.H[i];
+    if (!h.d || !deps || deps.some(function(d, j) { return d !== h.d[j]; })) {
+      h.fn = fn; h.d = deps ? deps.slice() : [];
+    }
+    return h.fn;
+  }
+
+  var _pendQ = [], _raf = false;
+  function _queue(c) {
+    if (_pendQ.indexOf(c) < 0) _pendQ.push(c);
+    if (!_raf) { _raf = true; requestAnimationFrame(function() { _raf = false; var q = _pendQ.splice(0); q.forEach(function(c) { c._alive && c._upd && c._upd(); }); }); }
+  }
+
+  function _invoke(comp) {
+    var pa = _active, pi = _hi;
+    _active = comp; _hi = 0;
+    try { return comp.fn(comp.pr); } finally { _active = pa; _hi = pi; }
+  }
+
+  return { createElement: createElement, Fragment: Fragment, useState: useState, useCallback: useCallback, _invoke: _invoke };
+})();
+
+var ReactDOM = (function (React) {
+  /* ── DOM helpers ── */
+  function _mkDom(tag) { return document.createElement(tag); }
+
+  function _applyProp(el, k, nv, ov) {
+    if (k === 'key' || k === 'children') return;
+    if (k === 'className')   { el.className = nv || ''; return; }
+    if (k === 'htmlFor')     { el.setAttribute('for', nv); return; }
+    if (k === 'value' && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT')) {
+      if (el.value !== (nv == null ? '' : String(nv))) el.value = nv == null ? '' : nv; return;
+    }
+    if (k === 'checked')  { el.checked = !!nv; return; }
+    if (k === 'disabled') { el.disabled = !!nv; return; }
+    if (k === 'style' && typeof nv === 'object') {
+      var ov2 = ov && typeof ov === 'object' ? ov : {};
+      for (var p in ov2) if (!(p in nv)) el.style[p] = '';
+      for (var p in nv) el.style[p] = nv[p]; return;
+    }
+    if (k.charCodeAt(0) === 111 && k.charCodeAt(1) === 110) { // 'on'
+      var ev = k.slice(2).toLowerCase();
+      if (ov && typeof ov === 'function') el.removeEventListener(ev, ov);
+      if (nv && typeof nv === 'function') el.addEventListener(ev, nv);
+      return;
+    }
+    if (nv == null || nv === false) el.removeAttribute(k);
+    else if (nv !== true) el.setAttribute(k, nv);
+  }
+
+  function _patchProps(el, np, op) {
+    op = op || {};
+    for (var k in op) if (!(k in np)) _applyProp(el, k, null, op[k]);
+    for (var k in np) if (np[k] !== op[k]) _applyProp(el, k, np[k], op[k]);
+  }
+
+  /* ── Fiber ──────────────────────────────────────────────────────────
+     Each fiber node represents one piece of rendered output.
+     For DOM elements: { dom, vn, ch[] }
+     For components:   { inst (comp instance), inner (child fiber), vn }
+     For text:         { dom, vn }
+     For fragments:    { vn, ch[] }                                      */
+
+  function _mount(vn, parent, before) {
+    if (vn == null || vn === false || vn === true) return null;
+
+    // Text
+    if (typeof vn !== 'object') {
+      var t = document.createTextNode(String(vn));
+      parent.insertBefore(t, before || null);
+      return { dom: t, vn: vn };
+    }
+
+    // Fragment
+    if (vn.T === '__frag__') {
+      var kids = _mountList(vn.C, parent, before);
+      return { vn: vn, ch: kids, isFrag: true };
+    }
+
+    // Component
+    if (typeof vn.T === 'function') {
+      var inst = { fn: vn.T, pr: _compProps(vn), H: [], _alive: true, _upd: null };
+      var childVn = React._invoke(inst);
+      var inner = _mount(childVn, parent, before);
+      inst._vdom = childVn;
+      inst._upd = function() {
+        var nv = React._invoke(inst);
+        inst._inner = _patch(inst._inner, inst._vdom, nv, parent, _nextSibling(inst._inner) || before);
+        inst._vdom = nv;
+      };
+      inst._inner = inner;
+      return { inst: inst, inner: inner, vn: vn, isComp: true };
+    }
+
+    // DOM element
+    var el = _mkDom(vn.T);
+    _patchProps(el, vn.P, {});
+    _mountList(vn.C, el, null);
+    parent.insertBefore(el, before || null);
+    return { dom: el, vn: vn, ch: [] };  // ch used in patch for dom children
+  }
+
+  function _mountList(vnodes, parent, before) {
+    var fibers = [];
+    for (var i = 0; i < vnodes.length; i++) {
+      var f = _mount(vnodes[i], parent, before);
+      if (f) fibers.push(f);
+    }
+    return fibers;
+  }
+
+  function _compProps(vn) {
+    var p = {};
+    for (var k in vn.P) p[k] = vn.P[k];
+    if (vn.C.length === 1) p.children = vn.C[0];
+    else if (vn.C.length > 1) p.children = vn.C;
+    return p;
+  }
+
+  function _firstDom(fiber) {
+    if (!fiber) return null;
+    if (fiber.dom) return fiber.dom;
+    if (fiber.inner) return _firstDom(fiber.inner);
+    if (fiber.ch && fiber.ch.length) {
+      for (var i = 0; i < fiber.ch.length; i++) { var d = _firstDom(fiber.ch[i]); if (d) return d; }
+    }
+    return null;
+  }
+
+  function _nextSibling(fiber) {
+    var d = _firstDom(fiber);
+    return d ? d.nextSibling : null;
+  }
+
+  function _remove(fiber, parent) {
+    if (!fiber) return;
+    if (fiber.isComp) { fiber.inst._alive = false; _remove(fiber.inner, parent); return; }
+    if (fiber.isFrag) { fiber.ch.forEach(function(c) { _remove(c, parent); }); return; }
+    if (fiber.dom) { if (fiber.dom.parentNode) fiber.dom.parentNode.removeChild(fiber.dom); }
+  }
+
+  function _patch(oldF, oldVn, newVn, parent, before) {
+    // null/bool
+    if (newVn == null || newVn === false || newVn === true) {
+      if (oldF) _remove(oldF, parent);
+      return null;
+    }
+    if (oldVn == null || oldVn === false || oldVn === true || !oldF) {
+      return _mount(newVn, parent, before);
+    }
+
+    // Text
+    if (typeof newVn !== 'object') {
+      if (typeof oldVn !== 'object' && oldF.dom) {
+        if (oldF.dom.nodeValue !== String(newVn)) oldF.dom.nodeValue = String(newVn);
+        return { dom: oldF.dom, vn: newVn };
+      }
+      var ns = _firstDom(oldF) || before;
+      _remove(oldF, parent);
+      return _mount(newVn, parent, ns);
+    }
+
+    // Type mismatch → replace
+    if (!oldVn || typeof oldVn !== 'object' || oldVn.T !== newVn.T) {
+      var ns = _firstDom(oldF) || before;
+      _remove(oldF, parent);
+      return _mount(newVn, parent, ns);
+    }
+
+    // Fragment
+    if (newVn.T === '__frag__') {
+      var newKids = _patchList(oldF.ch || [], oldVn.C || [], newVn.C || [], parent, before);
+      return { vn: newVn, ch: newKids, isFrag: true };
+    }
+
+    // Component (same type → reuse instance)
+    if (typeof newVn.T === 'function' && oldF.isComp) {
+      oldF.inst.pr = _compProps(newVn);
+      var nv = React._invoke(oldF.inst);
+      var nb = _nextSibling(oldF.inner) || before;
+      oldF.inst._inner = _patch(oldF.inst._inner, oldF.inst._vdom, nv, parent, nb);
+      oldF.inst._vdom = nv;
+      oldF.inner = oldF.inst._inner;
+      oldF.vn = newVn;
+      return oldF;
+    }
+
+    // DOM element (same tag)
+    var el = oldF.dom;
+    _patchProps(el, newVn.P, oldVn.P || {});
+    _patchList(oldF.ch || [], oldVn.C || [], newVn.C || [], el, null);
+    return { dom: el, vn: newVn, ch: [] };
+  }
+
+  function _patchList(oldFs, oldVns, newVns, parent, before) {
+    var result = [];
+    var max = Math.max(oldFs.length, newVns.length);
+    for (var i = 0; i < newVns.length; i++) {
+      result.push(_patch(oldFs[i] || null, oldVns[i] || null, newVns[i], parent, before));
+    }
+    for (var i = newVns.length; i < oldFs.length; i++) {
+      if (oldFs[i]) _remove(oldFs[i], parent);
+    }
+    return result;
+  }
+
+  function createRoot(container) {
+    return {
+      render: function(vnode) {
+        container.innerHTML = '';
+        _mount(vnode, container, null);
+      }
+    };
+  }
+
+  return { createRoot: createRoot };
+})(React);
+
+
+// ── Water Sales Manager app ───────────────────────────────────────────
+// @ts-nocheck
+// ─── Palette & Theme ────────────────────────────────────────────────
+const COLORS = {
+    primary: "#0077B6",
+    primaryDark: "#023E8A",
+    primaryLight: "#90E0EF",
+    accent: "#00B4D8",
+    surface: "#F0F9FF",
+    card: "#FFFFFF",
+    textPrimary: "#03045E",
+    textSecondary: "#4A6FA5",
+    success: "#06D6A0",
+    warning: "#FFB703",
+    danger: "#EF476F",
+    border: "#CAF0F8",
+};
+const DARK = {
+    primary: "#00B4D8",
+    primaryDark: "#0077B6",
+    primaryLight: "#023E8A",
+    accent: "#90E0EF",
+    surface: "#03045E",
+    card: "#0A1628",
+    textPrimary: "#CAF0F8",
+    textSecondary: "#90E0EF",
+    success: "#06D6A0",
+    warning: "#FFB703",
+    danger: "#EF476F",
+    border: "#0077B6",
+};
+// ─── Initial Data ────────────────────────────────────────────────────
+const DEFAULT_SETTINGS = {
+    businessName: "AquaPure Borehole",
+    price20L: 20,
+    price25L: 25,
+    currency: "₦",
+    theme: "light",
+    pin: "",
+};
+const EXPENSE_CATEGORIES = [
+    "Fuel", "Electricity", "Solar Maintenance", "Pump Repairs",
+    "Staff Salaries", "Transportation", "Other",
+];
+const today = () => new Date().toISOString().split("T")[0];
+const fmt = (n, c = "₦") => `${c}${Number(n || 0).toLocaleString()}`;
+const fmtDate = (d) => new Date(d).toLocaleDateString("en-NG", { day: "numeric", month: "short", year: "numeric" });
+const relativeDayLabel = (dateStr) => {
+    const d = new Date(dateStr + "T00:00:00");
+    const t = new Date(today() + "T00:00:00");
+    const diffDays = Math.round((t - d) / 86400000);
+    if (diffDays === 0)
+        return "Today";
+    if (diffDays === 1)
+        return "Yesterday";
+    if (diffDays > 1 && diffDays < 7)
+        return d.toLocaleDateString("en", { weekday: "long" });
+    return fmtDate(dateStr);
+};
+const dateNDaysAgo = (n) => {
+    const d = new Date();
+    d.setDate(d.getDate() - n);
+    return d.toISOString().split("T")[0];
+};
+const startOfWeekStr = () => {
+    const d = new Date();
+    const day = d.getDay(); // 0 = Sunday
+    d.setDate(d.getDate() - day);
+    return d.toISOString().split("T")[0];
+};
+const startOfMonthStr = () => {
+    const d = new Date();
+    return new Date(d.getFullYear(), d.getMonth(), 1).toISOString().split("T")[0];
+};
+const startOfYearStr = () => {
+    const d = new Date();
+    return new Date(d.getFullYear(), 0, 1).toISOString().split("T")[0];
+};
+const DATE_FILTERS = [
+    { id: "all", label: "All Time" },
+    { id: "today", label: "Today" },
+    { id: "week", label: "This Week" },
+    { id: "month", label: "This Month" },
+    { id: "year", label: "This Year" },
+    { id: "custom", label: "Custom Range" },
+];
+const dateRangeFor = (filterId, customStart, customEnd) => {
+    switch (filterId) {
+        case "today": return [today(), today()];
+        case "week": return [startOfWeekStr(), today()];
+        case "month": return [startOfMonthStr(), today()];
+        case "year": return [startOfYearStr(), today()];
+        case "custom": return [customStart || dateNDaysAgo(30), customEnd || today()];
+        default: return ["0000-01-01", "9999-12-31"];
+    }
+};
+// ─── Storage ─────────────────────────────────────────────────────────
+const STORAGE_KEY = "wsm_data";
+const loadData = () => {
+    try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        return raw ? JSON.parse(raw) : { sales: [], expenses: [], customers: [], settings: DEFAULT_SETTINGS };
+    }
+    catch {
+        return { sales: [], expenses: [], customers: [], settings: DEFAULT_SETTINGS };
+    }
+};
+const saveData = (data) => {
+    try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    }
+    catch { }
+};
+// ─── Mini Chart Components ────────────────────────────────────────────
+function BarChart({ data, color, currency }) {
+    const max = Math.max(...data.map(d => d.value), 1);
+    return (React.createElement("div", { style: { display: "flex", alignItems: "flex-end", gap: 6, height: 80, marginTop: 8 } }, data.map((d, i) => (React.createElement("div", { key: i, style: { flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: 4 } },
+        React.createElement("div", { title: fmt(d.value, currency), style: {
+                width: "100%", background: color,
+                height: `${Math.max((d.value / max) * 64, d.value > 0 ? 4 : 0)}px`,
+                borderRadius: "4px 4px 0 0", transition: "height 0.4s ease",
+                opacity: 0.85,
+            } }),
+        React.createElement("span", { style: { fontSize: 9, color: "#888", textAlign: "center" } }, d.label))))));
+}
+function DonutChart({ segments }) {
+    const total = segments.reduce((s, g) => s + g.value, 0);
+    if (total === 0)
+        return React.createElement("div", { style: { textAlign: "center", color: "#aaa", padding: 20 } }, "No data");
+    let cum = 0;
+    const radius = 40, cx = 50, cy = 50, stroke = 14;
+    const circumference = 2 * Math.PI * radius;
+    return (React.createElement("svg", { viewBox: "0 0 100 100", style: { width: 120, height: 120 } },
+        React.createElement("circle", { cx: cx, cy: cy, r: radius, fill: "none", stroke: "#e8f4f8", strokeWidth: stroke }),
+        segments.map((seg, i) => {
+            const pct = seg.value / total;
+            const dashArray = `${pct * circumference} ${circumference}`;
+            const rotate = cum * 360 - 90;
+            cum += pct;
+            return (React.createElement("circle", { key: i, cx: cx, cy: cy, r: radius, fill: "none", stroke: seg.color, strokeWidth: stroke, strokeDasharray: dashArray, strokeDashoffset: 0, style: { transform: `rotate(${rotate}deg)`, transformOrigin: "50px 50px", transition: "stroke-dasharray 0.5s" } }));
+        }),
+        React.createElement("text", { x: cx, y: cy - 3, textAnchor: "middle", fontSize: "10", fontWeight: "bold", fill: "#03045E" }, segments.length),
+        React.createElement("text", { x: cx, y: cy + 9, textAnchor: "middle", fontSize: "7", fill: "#4A6FA5" }, "categories")));
+}
+// ─── Main App ─────────────────────────────────────────────────────────
+function App() {
+    const [db, setDb] = React.useState(loadData);
+    const [tab, setTab] = React.useState("dashboard");
+    const [modal, setModal] = React.useState(null);
+    const [toast, setToast] = React.useState(null);
+    const C = db.settings.theme === "dark" ? DARK : COLORS;
+    const currency = db.settings.currency || "₦";
+    const persist = React.useCallback((newDb) => {
+        setDb(newDb);
+        saveData(newDb);
+    }, []);
+    const showToast = (msg, type = "success") => {
+        setToast({ msg, type });
+        setTimeout(() => setToast(null), 2800);
+    };
+    // Derived stats
+    const todaySales = db.sales.filter(s => s.date === today());
+    const todayExpenses = db.expenses.filter(e => e.date === today());
+    const totalSalesToday = todaySales.reduce((s, t) => s + t.total, 0);
+    const totalExpensesToday = todayExpenses.reduce((s, e) => s + e.amount, 0);
+    const netProfitToday = totalSalesToday - totalExpensesToday;
+    const thisMonth = new Date().toISOString().slice(0, 7);
+    const monthlySales = db.sales.filter(s => s.date.startsWith(thisMonth)).reduce((s, t) => s + t.total, 0);
+    const monthlyExpenses = db.expenses.filter(e => e.date.startsWith(thisMonth)).reduce((s, e) => s + e.amount, 0);
+    const monthlyProfit = monthlySales - monthlyExpenses;
+    const customersToday = todaySales.length;
+    // Weekly stats for chart (last 7 days)
+    const weekData = Array.from({ length: 7 }, (_, i) => {
+        const d = new Date();
+        d.setDate(d.getDate() - (6 - i));
+        const key = d.toISOString().split("T")[0];
+        const value = db.sales.filter(s => s.date === key).reduce((s, t) => s + t.total, 0);
+        return { label: d.toLocaleDateString("en", { weekday: "short" }).slice(0, 2), value };
+    });
+    // Expense breakdown
+    const expenseBreakdown = EXPENSE_CATEGORIES.map(cat => ({
+        label: cat,
+        value: db.expenses.filter(e => e.category === cat).reduce((s, e) => s + e.amount, 0),
+        color: ["#0077B6", "#00B4D8", "#90E0EF", "#06D6A0", "#FFB703", "#EF476F", "#8338EC"][EXPENSE_CATEGORIES.indexOf(cat)],
+    })).filter(e => e.value > 0);
+    const bg = { background: C.surface, minHeight: "100vh", fontFamily: "'Inter', 'Segoe UI', sans-serif", color: C.textPrimary };
+    return (React.createElement("div", { style: bg },
+        React.createElement("div", { style: {
+                background: `linear-gradient(135deg, ${C.primaryDark} 0%, ${C.primary} 100%)`,
+                padding: "16px 20px 12px", position: "sticky", top: 0, zIndex: 100,
+                boxShadow: "0 2px 12px rgba(0,0,0,0.2)"
+            } },
+            React.createElement("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center" } },
+                React.createElement("div", null,
+                    React.createElement("div", { style: { color: "rgba(255,255,255,0.7)", fontSize: 11, letterSpacing: 1 } }, "WATER SALES MANAGER"),
+                    React.createElement("div", { style: { color: "#fff", fontWeight: 700, fontSize: 16 } }, db.settings.businessName)),
+                React.createElement("div", { style: { display: "flex", gap: 10 } },
+                    React.createElement("button", { onClick: () => setModal("settings"), style: iconBtn }, "\u2699\uFE0F"),
+                    React.createElement("button", { onClick: () => persist({ ...db, settings: { ...db.settings, theme: db.settings.theme === "dark" ? "light" : "dark" } }), style: iconBtn }, db.settings.theme === "dark" ? "☀️" : "🌙")))),
+        React.createElement("div", { style: { paddingBottom: 80 } },
+            tab === "dashboard" && React.createElement(Dashboard, { C: C, currency: currency, totalSalesToday: totalSalesToday, totalExpensesToday: totalExpensesToday, netProfitToday: netProfitToday, monthlySales: monthlySales, monthlyProfit: monthlyProfit, customersToday: customersToday, weekData: weekData, expenseBreakdown: expenseBreakdown, db: db }),
+            tab === "sales" && React.createElement(SalesTab, { C: C, currency: currency, db: db, persist: persist, showToast: showToast, settings: db.settings }),
+            tab === "expenses" && React.createElement(ExpensesTab, { C: C, currency: currency, db: db, persist: persist, showToast: showToast }),
+            tab === "history" && React.createElement(HistoryTab, { C: C, currency: currency, db: db, persist: persist, showToast: showToast }),
+            tab === "reports" && React.createElement(ReportsTab, { C: C, currency: currency, db: db, weekData: weekData }),
+            tab === "customers" && React.createElement(CustomersTab, { C: C, currency: currency, db: db, persist: persist, showToast: showToast })),
+        React.createElement("div", { style: {
+                position: "fixed", bottom: 0, left: 0, right: 0,
+                background: C.card, borderTop: `1px solid ${C.border}`,
+                display: "flex", zIndex: 100, boxShadow: "0 -2px 12px rgba(0,0,0,0.08)"
+            } }, [
+            { id: "dashboard", icon: "🏠", label: "Home" },
+            { id: "sales", icon: "💧", label: "Sales" },
+            { id: "expenses", icon: "💸", label: "Expenses" },
+            { id: "history", icon: "🕓", label: "History" },
+            { id: "reports", icon: "📊", label: "Reports" },
+            { id: "customers", icon: "👥", label: "Customers" },
+        ].map(t => (React.createElement("button", { key: t.id, onClick: () => setTab(t.id), style: {
+                flex: 1, padding: "10px 4px 8px", border: "none", cursor: "pointer",
+                background: "transparent", color: tab === t.id ? C.primary : C.textSecondary,
+                display: "flex", flexDirection: "column", alignItems: "center", gap: 2,
+                borderTop: tab === t.id ? `2px solid ${C.primary}` : "2px solid transparent",
+                transition: "all 0.2s",
+            } },
+            React.createElement("span", { style: { fontSize: 20 } }, t.icon),
+            React.createElement("span", { style: { fontSize: 9, fontWeight: tab === t.id ? 700 : 400 } }, t.label))))),
+        modal === "settings" && React.createElement(SettingsModal, { C: C, db: db, persist: persist, onClose: () => setModal(null), showToast: showToast }),
+        toast && (React.createElement("div", { style: {
+                position: "fixed", top: 70, left: "50%", transform: "translateX(-50%)",
+                background: toast.type === "success" ? C.success : C.danger,
+                color: "#fff", padding: "10px 20px", borderRadius: 24,
+                fontWeight: 600, fontSize: 13, zIndex: 999, boxShadow: "0 4px 16px rgba(0,0,0,0.2)",
+                animation: "fadeIn 0.2s ease",
+            } }, toast.msg)),
+        React.createElement("style", null, `
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateX(-50%) translateY(-8px); } to { opacity: 1; transform: translateX(-50%) translateY(0); } }
+        ::-webkit-scrollbar { width: 4px; } ::-webkit-scrollbar-thumb { background: #90E0EF; border-radius: 4px; }
+      `)));
+}
+const iconBtn = {
+    background: "rgba(255,255,255,0.15)", border: "none", borderRadius: 10,
+    width: 36, height: 36, cursor: "pointer", fontSize: 16, display: "flex",
+    alignItems: "center", justifyContent: "center",
+};
+// ─── Dashboard Tab ────────────────────────────────────────────────────
+function Dashboard({ C, currency, totalSalesToday, totalExpensesToday, netProfitToday, monthlySales, monthlyProfit, customersToday, weekData, expenseBreakdown, db }) {
+    const allTimeSales = db.sales.reduce((s, t) => s + t.total, 0);
+    return (React.createElement("div", { style: { padding: 16 } },
+        React.createElement("div", { style: { color: C.textSecondary, fontSize: 12, marginBottom: 12 } },
+            "\uD83D\uDCC5 ",
+            new Date().toLocaleDateString("en-NG", { weekday: "long", day: "numeric", month: "long", year: "numeric" })),
+        React.createElement("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: 10 } },
+            React.createElement(StatCard, { label: "Today's Sales", value: fmt(totalSalesToday, currency), icon: "\uD83D\uDCA7", color: C.primary, C: C }),
+            React.createElement(StatCard, { label: "Today's Expenses", value: fmt(totalExpensesToday, currency), icon: "\uD83D\uDCB8", color: C.warning, C: C }),
+            React.createElement(StatCard, { label: "Today's Profit", value: fmt(netProfitToday, currency), icon: netProfitToday >= 0 ? "📈" : "📉", color: netProfitToday >= 0 ? C.success : C.danger, C: C, highlight: true }),
+            React.createElement(StatCard, { label: "Customers Today", value: customersToday, icon: "\uD83D\uDC65", color: C.accent, C: C })),
+        React.createElement("div", { style: card(C) },
+            React.createElement("div", { style: { fontWeight: 700, fontSize: 13, marginBottom: 10, color: C.textPrimary } }, "\uD83D\uDCC5 This Month"),
+            React.createElement("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 } },
+                React.createElement(MiniStat, { label: "Monthly Sales", value: fmt(monthlySales, currency), color: C.primary, C: C }),
+                React.createElement(MiniStat, { label: "Monthly Profit", value: fmt(monthlyProfit, currency), color: C.success, C: C }))),
+        React.createElement("div", { style: card(C) },
+            React.createElement("div", { style: { fontWeight: 700, fontSize: 13, marginBottom: 4, color: C.textPrimary } }, "\uD83D\uDCCA This Week's Sales"),
+            React.createElement(BarChart, { data: weekData, color: C.primary, currency: currency })),
+        expenseBreakdown.length > 0 && (React.createElement("div", { style: { ...card(C), display: "flex", gap: 16, alignItems: "center" } },
+            React.createElement(DonutChart, { segments: expenseBreakdown }),
+            React.createElement("div", { style: { flex: 1 } },
+                React.createElement("div", { style: { fontWeight: 700, fontSize: 13, marginBottom: 8, color: C.textPrimary } }, "Expense Breakdown"),
+                expenseBreakdown.map(e => (React.createElement("div", { key: e.label, style: { display: "flex", justifyContent: "space-between", marginBottom: 4 } },
+                    React.createElement("span", { style: { fontSize: 11, display: "flex", alignItems: "center", gap: 5 } },
+                        React.createElement("span", { style: { width: 8, height: 8, borderRadius: "50%", background: e.color, display: "inline-block" } }),
+                        e.label),
+                    React.createElement("span", { style: { fontSize: 11, fontWeight: 600, color: C.textPrimary } }, fmt(e.value, currency)))))))),
+        React.createElement("div", { style: { ...card(C), background: `linear-gradient(135deg, ${C.primaryDark}, ${C.primary})`, color: "#fff" } },
+            React.createElement("div", { style: { fontSize: 11, opacity: 0.8 } }, "ALL-TIME REVENUE"),
+            React.createElement("div", { style: { fontSize: 28, fontWeight: 800, marginTop: 4 } }, fmt(allTimeSales, currency)),
+            React.createElement("div", { style: { fontSize: 11, opacity: 0.7, marginTop: 2 } },
+                db.sales.length,
+                " total transactions"))));
+}
+function StatCard({ label, value, icon, color, C, highlight }) {
+    return (React.createElement("div", { style: {
+            ...card(C), padding: "12px 14px",
+            borderLeft: `4px solid ${color}`,
+            background: highlight ? `${color}15` : C.card,
+        } },
+        React.createElement("div", { style: { fontSize: 18 } }, icon),
+        React.createElement("div", { style: { fontSize: 18, fontWeight: 800, color, marginTop: 4 } }, value),
+        React.createElement("div", { style: { fontSize: 10, color: C.textSecondary, marginTop: 2 } }, label)));
+}
+function MiniStat({ label, value, color, C }) {
+    return (React.createElement("div", { style: { background: `${color}12`, borderRadius: 10, padding: "8px 12px" } },
+        React.createElement("div", { style: { fontSize: 15, fontWeight: 700, color } }, value),
+        React.createElement("div", { style: { fontSize: 10, color: C.textSecondary, marginTop: 2 } }, label)));
+}
+// ─── Sales Tab ────────────────────────────────────────────────────────
+function SalesTab({ C, currency, db, persist, showToast, settings }) {
+    const [type, setType] = React.useState("20L");
+    const [qty, setQty] = React.useState(1);
+    const [customSize, setCustomSize] = React.useState("");
+    const [customPrice, setCustomPrice] = React.useState("");
+    const [note, setNote] = React.useState("");
+    const [discountType, setDiscountType] = React.useState("none"); // "none" | "percent" | "flat"
+    const [discountValue, setDiscountValue] = React.useState("");
+    const [saleDate, setSaleDate] = React.useState(today());
+    const unitPrice = type === "20L" ? settings.price20L : type === "25L" ? settings.price25L : Number(customPrice) || 0;
+    const subtotal = qty * unitPrice;
+    const discountAmount = discountType === "percent"
+        ? (subtotal * Math.min(Number(discountValue) || 0, 100)) / 100
+        : discountType === "flat"
+            ? Math.min(Number(discountValue) || 0, subtotal)
+            : 0;
+    const total = Math.max(subtotal - discountAmount, 0);
+    const submit = () => {
+        if (qty < 1)
+            return showToast("Enter valid quantity", "error");
+        if (type === "custom" && (!customPrice || !customSize))
+            return showToast("Fill custom fields", "error");
+        if (discountType !== "none" && (!discountValue || Number(discountValue) <= 0))
+            return showToast("Enter a valid discount value", "error");
+        const sale = {
+            id: Date.now(),
+            type, qty: Number(qty), unitPrice, subtotal, total,
+            discountType, discountValue: Number(discountValue) || 0, discountAmount,
+            containerSize: type === "20L" ? "20L Bucket" : type === "25L" ? "25L Jerrycan" : `${customSize}L Custom`,
+            note, date: saleDate, time: new Date().toLocaleTimeString(),
+        };
+        persist({ ...db, sales: [sale, ...db.sales] });
+        showToast(`✅ Sale of ${fmt(total, currency)} recorded!${discountAmount > 0 ? ` (${fmt(discountAmount, currency)} discount applied)` : ""}`);
+        setQty(1);
+        setNote("");
+        setCustomPrice("");
+        setCustomSize("");
+        setDiscountType("none");
+        setDiscountValue("");
+        setSaleDate(today());
+    };
+    const todaySales = db.sales.filter(s => s.date === today());
+    return (React.createElement("div", { style: { padding: 16 } },
+        React.createElement("div", { style: card(C) },
+            React.createElement("div", { style: { fontWeight: 700, fontSize: 15, marginBottom: 14, color: C.primary } }, "\uD83D\uDCA7 Record Water Sale"),
+            React.createElement("label", { style: labelStyle(C) }, "Sale Date"),
+            React.createElement("input", { style: { ...inputStyle(C), marginBottom: 14 }, type: "date", value: saleDate, max: today(), onChange: e => setSaleDate(e.target.value) }),
+            saleDate !== today() && (React.createElement("div", { style: { marginTop: -10, marginBottom: 14, fontSize: 11, color: C.accent } },
+                "\uD83D\uDD53 Recording a past sale for ",
+                fmtDate(saleDate))),
+            React.createElement("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8, marginBottom: 14 } }, [
+                { id: "20L", label: "20L Bucket", price: settings.price20L },
+                { id: "25L", label: "25L Jerrycan", price: settings.price25L },
+                { id: "custom", label: "Custom", price: "?" },
+            ].map(t => (React.createElement("button", { key: t.id, onClick: () => setType(t.id), style: {
+                    border: `2px solid ${type === t.id ? C.primary : C.border}`,
+                    borderRadius: 12, padding: "10px 6px", cursor: "pointer",
+                    background: type === t.id ? `${C.primary}18` : C.card,
+                    color: type === t.id ? C.primary : C.textSecondary,
+                    fontWeight: type === t.id ? 700 : 400, fontSize: 12, transition: "all 0.2s",
+                } },
+                React.createElement("div", { style: { fontSize: 20 } }, t.id === "20L" ? "🪣" : t.id === "25L" ? "🛢️" : "📦"),
+                React.createElement("div", null, t.label),
+                React.createElement("div", { style: { fontSize: 11, marginTop: 2 } }, t.price === "?" ? "Custom" : `${currency}${t.price}`))))),
+            type === "custom" && (React.createElement("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 10 } },
+                React.createElement("div", null,
+                    React.createElement("label", { style: labelStyle(C) }, "Container Size (L)"),
+                    React.createElement("input", { style: inputStyle(C), type: "number", value: customSize, onChange: e => setCustomSize(e.target.value), placeholder: "e.g. 10" })),
+                React.createElement("div", null,
+                    React.createElement("label", { style: labelStyle(C) },
+                        "Price per unit (",
+                        currency,
+                        ")"),
+                    React.createElement("input", { style: inputStyle(C), type: "number", value: customPrice, onChange: e => setCustomPrice(e.target.value), placeholder: "e.g. 15" })))),
+            React.createElement("label", { style: labelStyle(C) }, "Quantity"),
+            React.createElement("div", { style: { display: "flex", gap: 10, alignItems: "center", marginBottom: 10 } },
+                React.createElement("button", { onClick: () => setQty(q => Math.max(1, q - 1)), style: qtyBtn(C) }, "\u2212"),
+                React.createElement("input", { style: { ...inputStyle(C), textAlign: "center", flex: 1 }, type: "number", value: qty, onChange: e => setQty(Math.max(1, Number(e.target.value))) }),
+                React.createElement("button", { onClick: () => setQty(q => q + 1), style: qtyBtn(C) }, "+")),
+            React.createElement("label", { style: labelStyle(C) }, "Note (optional)"),
+            React.createElement("input", { style: { ...inputStyle(C), marginBottom: 14 }, value: note, onChange: e => setNote(e.target.value), placeholder: "Customer name, location..." }),
+            React.createElement("label", { style: labelStyle(C) }, "Discount"),
+            React.createElement("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 6, marginBottom: 10 } }, [
+                { id: "none", label: "No Discount", icon: "🚫" },
+                { id: "percent", label: "Percentage", icon: "%" },
+                { id: "flat", label: "Fixed Amount", icon: currency },
+            ].map(d => (React.createElement("button", { key: d.id, onClick: () => { setDiscountType(d.id); setDiscountValue(""); }, style: {
+                    border: `2px solid ${discountType === d.id ? C.accent : C.border}`,
+                    borderRadius: 10, padding: "8px 4px", cursor: "pointer",
+                    background: discountType === d.id ? `${C.accent}18` : C.card,
+                    color: discountType === d.id ? C.accent : C.textSecondary,
+                    fontWeight: discountType === d.id ? 700 : 400, fontSize: 11, transition: "all 0.2s",
+                } },
+                React.createElement("div", { style: { fontSize: 16 } }, d.icon),
+                React.createElement("div", { style: { marginTop: 2 } }, d.label))))),
+            discountType !== "none" && (React.createElement("div", { style: { marginBottom: 14 } },
+                React.createElement("label", { style: labelStyle(C) }, discountType === "percent" ? "Discount %" : `Discount Amount (${currency})`),
+                React.createElement("input", { style: inputStyle(C), type: "number", value: discountValue, onChange: e => setDiscountValue(e.target.value), placeholder: discountType === "percent" ? "e.g. 10 for 10%" : `e.g. 50`, max: discountType === "percent" ? 100 : undefined }),
+                discountType === "percent" && Number(discountValue) > 100 && (React.createElement("div", { style: { color: C.danger, fontSize: 11, marginTop: 4 } }, "\u26A0\uFE0F Discount cannot exceed 100%")))),
+            React.createElement("div", { style: { background: `${C.primary}12`, borderRadius: 12, padding: "12px 16px", marginBottom: 14 } },
+                React.createElement("div", { style: { display: "flex", justifyContent: "space-between", marginBottom: discountAmount > 0 ? 6 : 0 } },
+                    React.createElement("span", { style: { color: C.textSecondary, fontSize: 13 } },
+                        qty,
+                        " \u00D7 ",
+                        fmt(unitPrice, currency)),
+                    React.createElement("span", { style: { fontWeight: 600, fontSize: 14, color: C.textPrimary } }, fmt(subtotal, currency))),
+                discountAmount > 0 && (React.createElement(React.Fragment, null,
+                    React.createElement("div", { style: { display: "flex", justifyContent: "space-between", marginBottom: 6 } },
+                        React.createElement("span", { style: { color: C.accent, fontSize: 12 } },
+                            "\uD83C\uDFF7\uFE0F Discount ",
+                            discountType === "percent" ? `(${discountValue}%)` : "(flat)"),
+                        React.createElement("span", { style: { fontWeight: 600, fontSize: 13, color: C.accent } },
+                            "\u2212 ",
+                            fmt(discountAmount, currency))),
+                    React.createElement("div", { style: { height: 1, background: C.border, marginBottom: 6 } }))),
+                React.createElement("div", { style: { display: "flex", justifyContent: "space-between" } },
+                    React.createElement("span", { style: { color: C.textSecondary, fontSize: 13, fontWeight: 600 } }, "Total"),
+                    React.createElement("span", { style: { fontWeight: 800, fontSize: 20, color: C.primary } }, fmt(total, currency)))),
+            React.createElement("button", { onClick: submit, style: primaryBtn(C) }, "\uD83D\uDCBE Save Sale")),
+        React.createElement("div", { style: card(C) },
+            React.createElement("div", { style: { fontWeight: 700, fontSize: 13, marginBottom: 10, color: C.textPrimary } },
+                "Today's Transactions (",
+                todaySales.length,
+                ")"),
+            todaySales.length === 0
+                ? React.createElement("div", { style: { color: C.textSecondary, textAlign: "center", padding: 20, fontSize: 13 } }, "No sales recorded today yet")
+                : todaySales.map(s => (React.createElement("div", { key: s.id, style: { padding: "10px 0", borderBottom: `1px solid ${C.border}` } },
+                    React.createElement("div", { style: { display: "flex", justifyContent: "space-between" } },
+                        React.createElement("div", null,
+                            React.createElement("div", { style: { fontWeight: 600, fontSize: 13 } }, s.containerSize),
+                            React.createElement("div", { style: { fontSize: 11, color: C.textSecondary } },
+                                s.qty,
+                                " units \u00B7 ",
+                                s.time,
+                                s.note ? ` · ${s.note}` : "")),
+                        React.createElement("div", { style: { textAlign: "right" } },
+                            s.discountAmount > 0 && (React.createElement("div", { style: { fontSize: 10, color: C.textSecondary, textDecoration: "line-through" } }, fmt(s.subtotal, currency))),
+                            React.createElement("div", { style: { fontWeight: 700, color: C.primary } }, fmt(s.total, currency)))),
+                    s.discountAmount > 0 && (React.createElement("div", { style: { display: "inline-flex", alignItems: "center", gap: 4, marginTop: 4, background: `${C.accent}18`, borderRadius: 20, padding: "2px 8px" } },
+                        React.createElement("span", { style: { fontSize: 10, color: C.accent, fontWeight: 600 } },
+                            "\uD83C\uDFF7\uFE0F ",
+                            s.discountType === "percent" ? `${s.discountValue}% off` : `${fmt(s.discountAmount, currency)} off`)))))),
+            todaySales.length > 0 && (React.createElement("div", { style: { display: "flex", justifyContent: "space-between", paddingTop: 10, fontWeight: 700 } },
+                React.createElement("span", null, "Total"),
+                React.createElement("span", { style: { color: C.primary } }, fmt(todaySales.reduce((s, t) => s + t.total, 0), currency)))))));
+}
+// ─── Expenses Tab ─────────────────────────────────────────────────────
+function ExpensesTab({ C, currency, db, persist, showToast }) {
+    const [category, setCategory] = React.useState(EXPENSE_CATEGORIES[0]);
+    const [amount, setAmount] = React.useState("");
+    const [desc, setDesc] = React.useState("");
+    const [expenseDate, setExpenseDate] = React.useState(today());
+    const submit = () => {
+        if (!amount || Number(amount) <= 0)
+            return showToast("Enter valid amount", "error");
+        const expense = { id: Date.now(), category, amount: Number(amount), desc, date: expenseDate, time: new Date().toLocaleTimeString() };
+        persist({ ...db, expenses: [expense, ...db.expenses] });
+        showToast(`✅ Expense of ${fmt(amount, currency)} recorded!`);
+        setAmount("");
+        setDesc("");
+        setExpenseDate(today());
+    };
+    const todayExp = db.expenses.filter(e => e.date === today());
+    const totalToday = todayExp.reduce((s, e) => s + e.amount, 0);
+    return (React.createElement("div", { style: { padding: 16 } },
+        React.createElement("div", { style: card(C) },
+            React.createElement("div", { style: { fontWeight: 700, fontSize: 15, marginBottom: 14, color: C.danger } }, "\uD83D\uDCB8 Record Expense"),
+            React.createElement("label", { style: labelStyle(C) }, "Expense Date"),
+            React.createElement("input", { style: { ...inputStyle(C), marginBottom: 14 }, type: "date", value: expenseDate, max: today(), onChange: e => setExpenseDate(e.target.value) }),
+            expenseDate !== today() && (React.createElement("div", { style: { marginTop: -10, marginBottom: 14, fontSize: 11, color: C.accent } },
+                "\uD83D\uDD53 Recording a past expense for ",
+                fmtDate(expenseDate))),
+            React.createElement("label", { style: labelStyle(C) }, "Category"),
+            React.createElement("div", { style: { display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 12 } }, EXPENSE_CATEGORIES.map(cat => (React.createElement("button", { key: cat, onClick: () => setCategory(cat), style: {
+                    padding: "6px 12px", borderRadius: 20, border: `1.5px solid ${category === cat ? C.danger : C.border}`,
+                    background: category === cat ? `${C.danger}18` : C.card,
+                    color: category === cat ? C.danger : C.textSecondary,
+                    fontSize: 11, fontWeight: category === cat ? 700 : 400, cursor: "pointer",
+                } }, cat)))),
+            React.createElement("label", { style: labelStyle(C) },
+                "Amount (",
+                currency,
+                ")"),
+            React.createElement("input", { style: { ...inputStyle(C), marginBottom: 10 }, type: "number", value: amount, onChange: e => setAmount(e.target.value), placeholder: "0.00" }),
+            React.createElement("label", { style: labelStyle(C) }, "Description (optional)"),
+            React.createElement("input", { style: { ...inputStyle(C), marginBottom: 14 }, value: desc, onChange: e => setDesc(e.target.value), placeholder: "Details..." }),
+            React.createElement("button", { onClick: submit, style: { ...primaryBtn(C), background: C.danger } }, "\uD83D\uDCBE Save Expense")),
+        React.createElement("div", { style: card(C) },
+            React.createElement("div", { style: { display: "flex", justifyContent: "space-between", marginBottom: 10 } },
+                React.createElement("span", { style: { fontWeight: 700, fontSize: 13 } },
+                    "Today's Expenses (",
+                    todayExp.length,
+                    ")"),
+                React.createElement("span", { style: { fontWeight: 700, color: C.danger } }, fmt(totalToday, currency))),
+            todayExp.length === 0
+                ? React.createElement("div", { style: { color: C.textSecondary, textAlign: "center", padding: 20, fontSize: 13 } }, "No expenses recorded today")
+                : todayExp.map(e => (React.createElement("div", { key: e.id, style: { display: "flex", justifyContent: "space-between", padding: "10px 0", borderBottom: `1px solid ${C.border}` } },
+                    React.createElement("div", null,
+                        React.createElement("div", { style: { fontWeight: 600, fontSize: 13 } }, e.category),
+                        React.createElement("div", { style: { fontSize: 11, color: C.textSecondary } },
+                            e.time,
+                            e.desc ? ` · ${e.desc}` : "")),
+                    React.createElement("div", { style: { fontWeight: 700, color: C.danger } }, fmt(e.amount, currency))))))));
+}
+// ─── Reports Tab ──────────────────────────────────────────────────────
+function ReportsTab({ C, currency, db, weekData }) {
+    const [period, setPeriod] = React.useState("daily");
+    const now = new Date();
+    const filterSales = (p) => {
+        if (p === "daily")
+            return db.sales.filter(s => s.date === today());
+        if (p === "weekly") {
+            const week = new Date();
+            week.setDate(week.getDate() - 7);
+            return db.sales.filter(s => new Date(s.date) >= week);
+        }
+        if (p === "monthly")
+            return db.sales.filter(s => s.date.startsWith(now.toISOString().slice(0, 7)));
+        return db.sales;
+    };
+    const filterExp = (p) => {
+        if (p === "daily")
+            return db.expenses.filter(e => e.date === today());
+        if (p === "weekly") {
+            const w = new Date();
+            w.setDate(w.getDate() - 7);
+            return db.expenses.filter(e => new Date(e.date) >= w);
+        }
+        if (p === "monthly")
+            return db.expenses.filter(e => e.date.startsWith(now.toISOString().slice(0, 7)));
+        return db.expenses;
+    };
+    const sales = filterSales(period);
+    const expenses = filterExp(period);
+    const totalSales = sales.reduce((s, t) => s + t.total, 0);
+    const totalExp = expenses.reduce((s, e) => s + e.amount, 0);
+    const profit = totalSales - totalExp;
+    // Best day
+    const salesByDay = {};
+    db.sales.forEach(s => { salesByDay[s.date] = (salesByDay[s.date] || 0) + s.total; });
+    const bestDay = Object.entries(salesByDay).sort((a, b) => b[1] - a[1])[0];
+    const avgDaily = db.sales.length > 0 ? totalSales / Math.max(Object.keys(salesByDay).length, 1) : 0;
+    // Container breakdown
+    const containerBreakdown = {};
+    sales.forEach(s => { containerBreakdown[s.containerSize] = (containerBreakdown[s.containerSize] || 0) + s.total; });
+    return (React.createElement("div", { style: { padding: 16 } },
+        React.createElement("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr 1fr 1fr", gap: 6, marginBottom: 14 } }, ["daily", "weekly", "monthly", "yearly"].map(p => (React.createElement("button", { key: p, onClick: () => setPeriod(p), style: {
+                padding: "8px 4px", borderRadius: 10, border: `1.5px solid ${period === p ? C.primary : C.border}`,
+                background: period === p ? C.primary : C.card, color: period === p ? "#fff" : C.textSecondary,
+                fontSize: 11, fontWeight: 600, cursor: "pointer", textTransform: "capitalize",
+            } }, p)))),
+        React.createElement("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8, marginBottom: 12 } }, [
+            { label: "Sales", value: fmt(totalSales, currency), color: C.primary },
+            { label: "Expenses", value: fmt(totalExp, currency), color: C.warning },
+            { label: "Profit", value: fmt(profit, currency), color: profit >= 0 ? C.success : C.danger },
+        ].map(s => (React.createElement("div", { key: s.label, style: { ...card(C), padding: "10px 12px", borderTop: `3px solid ${s.color}` } },
+            React.createElement("div", { style: { fontSize: 13, fontWeight: 700, color: s.color } }, s.value),
+            React.createElement("div", { style: { fontSize: 10, color: C.textSecondary } }, s.label))))),
+        React.createElement("div", { style: card(C) },
+            React.createElement("div", { style: { fontWeight: 700, fontSize: 13, marginBottom: 4 } }, "7-Day Sales Trend"),
+            React.createElement(BarChart, { data: weekData, color: C.primary, currency: currency })),
+        React.createElement("div", { style: card(C) },
+            React.createElement("div", { style: { fontWeight: 700, fontSize: 13, marginBottom: 10 } }, "\uD83D\uDCC8 Business Insights"),
+            bestDay && (React.createElement(InsightRow, { icon: "\uD83C\uDFC6", label: "Best Sales Day", value: `${fmtDate(bestDay[0])} · ${fmt(bestDay[1], currency)}`, C: C })),
+            React.createElement(InsightRow, { icon: "\uD83D\uDCCA", label: "Avg Daily Sales", value: fmt(avgDaily, currency), C: C }),
+            React.createElement(InsightRow, { icon: "\uD83E\uDDFE", label: "Total Transactions", value: `${db.sales.length} sales`, C: C }),
+            React.createElement(InsightRow, { icon: "\uD83D\uDCB8", label: "Total Expenses (all)", value: fmt(db.expenses.reduce((s, e) => s + e.amount, 0), currency), C: C }),
+            profit < 0 && (React.createElement("div", { style: { marginTop: 10, background: `${C.danger}15`, borderRadius: 10, padding: "10px 12px", fontSize: 12, color: C.danger } }, "\u26A0\uFE0F Expenses exceed sales this period. Consider reviewing fuel & maintenance costs.")),
+            profit > 0 && (React.createElement("div", { style: { marginTop: 10, background: `${C.success}15`, borderRadius: 10, padding: "10px 12px", fontSize: 12, color: C.success } },
+                "\u2705 Business is profitable this period! Margin: ",
+                ((profit / totalSales) * 100).toFixed(1),
+                "%"))),
+        Object.keys(containerBreakdown).length > 0 && (React.createElement("div", { style: card(C) },
+            React.createElement("div", { style: { fontWeight: 700, fontSize: 13, marginBottom: 10 } }, "Container Sales Breakdown"),
+            Object.entries(containerBreakdown).map(([k, v]) => (React.createElement("div", { key: k, style: { display: "flex", justifyContent: "space-between", padding: "6px 0", borderBottom: `1px solid ${C.border}` } },
+                React.createElement("span", { style: { fontSize: 12 } }, k),
+                React.createElement("span", { style: { fontSize: 12, fontWeight: 600, color: C.primary } }, fmt(v, currency)))))))));
+}
+function InsightRow({ icon, label, value, C }) {
+    return (React.createElement("div", { style: { display: "flex", justifyContent: "space-between", padding: "7px 0", borderBottom: `1px solid ${C.border}` } },
+        React.createElement("span", { style: { fontSize: 12, color: C.textSecondary } },
+            icon,
+            " ",
+            label),
+        React.createElement("span", { style: { fontSize: 12, fontWeight: 600 } }, value)));
+}
+// ─── Customers Tab ────────────────────────────────────────────────────
+function CustomersTab({ C, currency, db, persist, showToast }) {
+    const [form, setForm] = React.useState({ name: "", phone: "", container: "20L Bucket", qty: 1, amount: "", date: today() });
+    const [search, setSearch] = React.useState("");
+    const [showForm, setShowForm] = React.useState(false);
+    const save = () => {
+        if (!form.name)
+            return showToast("Enter customer name", "error");
+        const customer = { ...form, id: Date.now(), qty: Number(form.qty), amount: Number(form.amount) };
+        persist({ ...db, customers: [customer, ...db.customers] });
+        showToast("✅ Customer record saved!");
+        setForm({ name: "", phone: "", container: "20L Bucket", qty: 1, amount: "", date: today() });
+        setShowForm(false);
+    };
+    const filtered = db.customers.filter(c => { var _a; return c.name.toLowerCase().includes(search.toLowerCase()) || ((_a = c.phone) === null || _a === void 0 ? void 0 : _a.includes(search)); });
+    return (React.createElement("div", { style: { padding: 16 } },
+        React.createElement("div", { style: { display: "flex", justifyContent: "space-between", marginBottom: 12 } },
+            React.createElement("input", { style: { ...inputStyle(C), flex: 1, marginRight: 10 }, placeholder: "\uD83D\uDD0D Search customers...", value: search, onChange: e => setSearch(e.target.value) }),
+            React.createElement("button", { onClick: () => setShowForm(f => !f), style: { ...primaryBtn(C), width: "auto", padding: "10px 14px", whiteSpace: "nowrap" } }, "+ Add")),
+        showForm && (React.createElement("div", { style: card(C) },
+            React.createElement("div", { style: { fontWeight: 700, fontSize: 14, marginBottom: 12 } }, "\uD83D\uDC64 New Customer Record"),
+            React.createElement("label", { style: labelStyle(C) }, "Date"),
+            React.createElement("input", { style: { ...inputStyle(C), marginBottom: 10 }, type: "date", value: form.date, max: today(), onChange: e => setForm(p => ({ ...p, date: e.target.value })) }),
+            [
+                { label: "Customer Name *", key: "name", type: "text", placeholder: "Full name" },
+                { label: "Phone Number", key: "phone", type: "tel", placeholder: "080XXXXXXXX" },
+                { label: "Amount Paid (₦)", key: "amount", type: "number", placeholder: "0.00" },
+            ].map(f => (React.createElement("div", { key: f.key, style: { marginBottom: 10 } },
+                React.createElement("label", { style: labelStyle(C) }, f.label),
+                React.createElement("input", { style: inputStyle(C), type: f.type, value: form[f.key], onChange: e => setForm(p => ({ ...p, [f.key]: e.target.value })), placeholder: f.placeholder })))),
+            React.createElement("label", { style: labelStyle(C) }, "Container Type"),
+            React.createElement("select", { style: { ...inputStyle(C), marginBottom: 10 }, value: form.container, onChange: e => setForm(p => ({ ...p, container: e.target.value })) }, ["20L Bucket", "25L Jerrycan", "Custom"].map(c => React.createElement("option", { key: c }, c))),
+            React.createElement("label", { style: labelStyle(C) }, "Quantity"),
+            React.createElement("input", { style: { ...inputStyle(C), marginBottom: 14 }, type: "number", value: form.qty, onChange: e => setForm(p => ({ ...p, qty: e.target.value })) }),
+            React.createElement("button", { onClick: save, style: primaryBtn(C) }, "\uD83D\uDCBE Save Customer"))),
+        React.createElement("div", { style: card(C) },
+            React.createElement("div", { style: { fontWeight: 700, fontSize: 13, marginBottom: 10 } },
+                "\uD83D\uDC65 Customer Records (",
+                filtered.length,
+                ")"),
+            filtered.length === 0
+                ? React.createElement("div", { style: { color: C.textSecondary, textAlign: "center", padding: 20, fontSize: 13 } }, search ? "No customers found" : "No customer records yet. Add your first customer!")
+                : filtered.map(c => (React.createElement("div", { key: c.id, style: { padding: "10px 0", borderBottom: `1px solid ${C.border}` } },
+                    React.createElement("div", { style: { display: "flex", justifyContent: "space-between" } },
+                        React.createElement("div", { style: { fontWeight: 600, fontSize: 13 } },
+                            "\uD83D\uDC64 ",
+                            c.name),
+                        React.createElement("div", { style: { fontWeight: 700, color: C.primary } }, fmt(c.amount, currency))),
+                    React.createElement("div", { style: { fontSize: 11, color: C.textSecondary, marginTop: 2 } },
+                        c.phone && `📞 ${c.phone} · `,
+                        c.container,
+                        " \u00D7 ",
+                        c.qty,
+                        " \u00B7 ",
+                        fmtDate(c.date))))))));
+}
+// ─── History Tab ──────────────────────────────────────────────────────
+function HistoryTab({ C, currency, db, persist, showToast }) {
+    var _a;
+    const [search, setSearch] = React.useState("");
+    const [typeFilter, setTypeFilter] = React.useState("all"); // all | sales | expenses | customers
+    const [dateFilter, setDateFilter] = React.useState("all");
+    const [customStart, setCustomStart] = React.useState(dateNDaysAgo(30));
+    const [customEnd, setCustomEnd] = React.useState(today());
+    const [editRecord, setEditRecord] = React.useState(null); // { kind: 'sale'|'expense'|'customer', data }
+    const [deleteRecord, setDeleteRecord] = React.useState(null);
+    const [rangeStart, rangeEnd] = dateRangeFor(dateFilter, customStart, customEnd);
+    const q = search.trim().toLowerCase();
+    const inRange = (d) => d >= rangeStart && d <= rangeEnd;
+    const filteredSales = db.sales.filter(s => inRange(s.date) &&
+        (!q || s.containerSize.toLowerCase().includes(q) || (s.note || "").toLowerCase().includes(q)));
+    const filteredExpenses = db.expenses.filter(e => inRange(e.date) &&
+        (!q || e.category.toLowerCase().includes(q) || (e.desc || "").toLowerCase().includes(q)));
+    const filteredCustomers = db.customers.filter(c => inRange(c.date) &&
+        (!q || c.name.toLowerCase().includes(q) || (c.phone || "").includes(q)));
+    const records = [];
+    if (typeFilter === "all" || typeFilter === "sales")
+        filteredSales.forEach(s => records.push({ kind: "sale", date: s.date, id: s.id, data: s }));
+    if (typeFilter === "all" || typeFilter === "expenses")
+        filteredExpenses.forEach(e => records.push({ kind: "expense", date: e.date, id: e.id, data: e }));
+    if (typeFilter === "all" || typeFilter === "customers")
+        filteredCustomers.forEach(c => records.push({ kind: "customer", date: c.date, id: c.id, data: c }));
+    records.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.id - a.id));
+    const grouped = {};
+    records.forEach(r => { (grouped[r.date] ? grouped[r.date] : (grouped[r.date] = [])).push(r); });
+    const sortedDates = Object.keys(grouped).sort((a, b) => (a < b ? 1 : -1));
+    const totalSales = filteredSales.reduce((s, t) => s + t.total, 0);
+    const totalExpenses = filteredExpenses.reduce((s, e) => s + e.amount, 0);
+    const netProfit = totalSales - totalExpenses;
+    // ── Mutations ──
+    const updateSale = (updated) => { persist({ ...db, sales: db.sales.map(s => s.id === updated.id ? updated : s) }); setEditRecord(null); showToast("✅ Sale updated"); };
+    const updateExpense = (updated) => { persist({ ...db, expenses: db.expenses.map(e => e.id === updated.id ? updated : e) }); setEditRecord(null); showToast("✅ Expense updated"); };
+    const updateCustomer = (updated) => { persist({ ...db, customers: db.customers.map(c => c.id === updated.id ? updated : c) }); setEditRecord(null); showToast("✅ Customer updated"); };
+    const confirmDelete = () => {
+        if (!deleteRecord)
+            return;
+        const { kind, id } = deleteRecord;
+        if (kind === "sale")
+            persist({ ...db, sales: db.sales.filter(s => s.id !== id) });
+        if (kind === "expense")
+            persist({ ...db, expenses: db.expenses.filter(e => e.id !== id) });
+        if (kind === "customer")
+            persist({ ...db, customers: db.customers.filter(c => c.id !== id) });
+        setDeleteRecord(null);
+        showToast("🗑️ Record deleted");
+    };
+    return (React.createElement("div", { style: { padding: 16 } },
+        React.createElement(SectionHeading, null, "\uD83D\uDD53 History & Past Records"),
+        React.createElement("input", { style: { ...inputStyle(C), marginBottom: 10 }, placeholder: "\uD83D\uDD0D Search records\u2026", value: search, onChange: e => setSearch(e.target.value) }),
+        React.createElement("div", { style: { display: "flex", gap: 6, marginBottom: 10, flexWrap: "wrap" } }, [
+            { id: "all", label: "All" }, { id: "sales", label: "💧 Sales" },
+            { id: "expenses", label: "💸 Expenses" }, { id: "customers", label: "👥 Customers" },
+        ].map(t => (React.createElement(FilterPill, { key: t.id, active: typeFilter === t.id, C: C, onClick: () => setTypeFilter(t.id) }, t.label)))),
+        React.createElement("div", { style: { display: "flex", gap: 6, marginBottom: 10, flexWrap: "wrap" } }, DATE_FILTERS.map(d => (React.createElement(FilterPill, { key: d.id, active: dateFilter === d.id, C: C, onClick: () => setDateFilter(d.id) }, d.label)))),
+        dateFilter === "custom" && (React.createElement("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 12 } },
+            React.createElement("div", null,
+                React.createElement("label", { style: labelStyle(C) }, "From"),
+                React.createElement("input", { style: inputStyle(C), type: "date", value: customStart, max: customEnd, onChange: e => setCustomStart(e.target.value) })),
+            React.createElement("div", null,
+                React.createElement("label", { style: labelStyle(C) }, "To"),
+                React.createElement("input", { style: inputStyle(C), type: "date", value: customEnd, max: today(), onChange: e => setCustomEnd(e.target.value) })))),
+        React.createElement("div", { style: { ...card(C), background: `linear-gradient(135deg, ${C.primaryDark}, ${C.primary})`, color: "#fff" } },
+            React.createElement("div", { style: { fontSize: 11, opacity: 0.8, marginBottom: 8 } }, (_a = DATE_FILTERS.find(d => d.id === dateFilter)) === null || _a === void 0 ? void 0 :
+                _a.label,
+                " \u00B7 ",
+                records.length,
+                " record",
+                records.length === 1 ? "" : "s"),
+            React.createElement("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8 } },
+                React.createElement("div", null,
+                    React.createElement("div", { style: { fontSize: 15, fontWeight: 800 } }, fmt(totalSales, currency)),
+                    React.createElement("div", { style: { fontSize: 10, opacity: 0.75 } }, "Sales")),
+                React.createElement("div", null,
+                    React.createElement("div", { style: { fontSize: 15, fontWeight: 800 } }, fmt(totalExpenses, currency)),
+                    React.createElement("div", { style: { fontSize: 10, opacity: 0.75 } }, "Expenses")),
+                React.createElement("div", null,
+                    React.createElement("div", { style: { fontSize: 15, fontWeight: 800 } }, fmt(netProfit, currency)),
+                    React.createElement("div", { style: { fontSize: 10, opacity: 0.75 } }, "Net Profit")))),
+        sortedDates.length === 0 ? (React.createElement("div", { style: card(C) },
+            React.createElement("div", { style: { color: C.textSecondary, textAlign: "center", padding: 20, fontSize: 13 } }, q ? `No records match "${search}"` : "No records found for this period"))) : sortedDates.map(date => {
+            const dayRecords = grouped[date];
+            const daySales = dayRecords.filter(r => r.kind === "sale").reduce((s, r) => s + r.data.total, 0);
+            const dayExp = dayRecords.filter(r => r.kind === "expense").reduce((s, r) => s + r.data.amount, 0);
+            return (React.createElement("div", { key: date, style: { marginBottom: 14 } },
+                React.createElement("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", padding: "4px 2px 8px" } },
+                    React.createElement("span", { style: { fontWeight: 700, fontSize: 13, color: C.primary } }, relativeDayLabel(date)),
+                    React.createElement("span", { style: { fontSize: 11 } },
+                        daySales > 0 && React.createElement("span", { style: { color: C.success, fontWeight: 600 } },
+                            "+",
+                            fmt(daySales, currency)),
+                        daySales > 0 && dayExp > 0 && React.createElement("span", { style: { margin: "0 6px", color: C.border } }, "\u00B7"),
+                        dayExp > 0 && React.createElement("span", { style: { color: C.danger, fontWeight: 600 } },
+                            "-",
+                            fmt(dayExp, currency)))),
+                dayRecords.map(r => (React.createElement(HistoryRecordRow, { key: `${r.kind}_${r.id}`, record: r, C: C, currency: currency, onEdit: () => setEditRecord(r), onDelete: () => setDeleteRecord(r) })))));
+        }),
+        (editRecord === null || editRecord === void 0 ? void 0 : editRecord.kind) === "sale" && (React.createElement(EditSaleModal, { C: C, currency: currency, sale: editRecord.data, onSave: updateSale, onClose: () => setEditRecord(null) })),
+        (editRecord === null || editRecord === void 0 ? void 0 : editRecord.kind) === "expense" && (React.createElement(EditExpenseModal, { C: C, currency: currency, expense: editRecord.data, onSave: updateExpense, onClose: () => setEditRecord(null) })),
+        (editRecord === null || editRecord === void 0 ? void 0 : editRecord.kind) === "customer" && (React.createElement(EditCustomerModal, { C: C, currency: currency, customer: editRecord.data, onSave: updateCustomer, onClose: () => setEditRecord(null) })),
+        deleteRecord && (React.createElement(ConfirmModal, { C: C, title: "Delete this record?", message: "This action cannot be undone. The record will be permanently removed from your history.", onConfirm: confirmDelete, onCancel: () => setDeleteRecord(null) }))));
+}
+function SectionHeading({ children }) {
+    return React.createElement("div", { style: { fontWeight: 700, fontSize: 16, marginBottom: 12 } }, children);
+}
+function FilterPill({ active, C, onClick, children }) {
+    return (React.createElement("button", { onClick: onClick, style: {
+            padding: "6px 12px", borderRadius: 20, border: `1.5px solid ${active ? C.primary : C.border}`,
+            background: active ? `${C.primary}18` : C.card, color: active ? C.primary : C.textSecondary,
+            fontSize: 11, fontWeight: active ? 700 : 400, cursor: "pointer", whiteSpace: "nowrap",
+        } }, children));
+}
+function HistoryRecordRow({ record, C, currency, onEdit, onDelete }) {
+    const { kind, data } = record;
+    let icon, title, subtitle, amount, amountColor;
+    if (kind === "sale") {
+        icon = "💧";
+        title = data.containerSize;
+        amountColor = C.primary;
+        subtitle = `${data.qty} units · ${data.time}${data.note ? ` · ${data.note}` : ""}`;
+        amount = fmt(data.total, currency);
+    }
+    else if (kind === "expense") {
+        icon = "💸";
+        title = data.category;
+        amountColor = C.danger;
+        subtitle = `${data.time}${data.desc ? ` · ${data.desc}` : ""}`;
+        amount = fmt(data.amount, currency);
+    }
+    else {
+        icon = "👤";
+        title = data.name;
+        amountColor = C.primary;
+        subtitle = `${data.container} × ${data.qty}${data.phone ? ` · ${data.phone}` : ""}`;
+        amount = fmt(data.amount, currency);
+    }
+    return (React.createElement("div", { style: { ...card(C), marginBottom: 6, padding: "10px 12px", display: "flex", alignItems: "center", gap: 10 } },
+        React.createElement("span", { style: { fontSize: 20 } }, icon),
+        React.createElement("div", { style: { flex: 1, minWidth: 0 } },
+            React.createElement("div", { style: { fontWeight: 600, fontSize: 13, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, title),
+            React.createElement("div", { style: { fontSize: 11, color: C.textSecondary, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, subtitle),
+            kind === "sale" && data.discountAmount > 0 && (React.createElement("div", { style: { fontSize: 10, color: C.accent, marginTop: 2 } },
+                "\uD83C\uDFF7\uFE0F ",
+                fmt(data.discountAmount, currency),
+                " discount"))),
+        React.createElement("div", { style: { fontWeight: 700, fontSize: 14, color: amountColor, whiteSpace: "nowrap" } }, amount),
+        React.createElement("button", { onClick: onEdit, style: iconActionBtn(C), title: "Edit" }, "\u270F\uFE0F"),
+        React.createElement("button", { onClick: onDelete, style: { ...iconActionBtn(C), color: C.danger }, title: "Delete" }, "\uD83D\uDDD1\uFE0F")));
+}
+function ConfirmModal({ C, title, message, onConfirm, onCancel }) {
+    return (React.createElement("div", { style: {
+            position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", zIndex: 300,
+            display: "flex", alignItems: "center", justifyContent: "center", padding: 24,
+        }, onClick: e => e.target === e.currentTarget && onCancel() },
+        React.createElement("div", { style: { background: C.card, borderRadius: 18, padding: 22, width: "100%", maxWidth: 340 } },
+            React.createElement("div", { style: { fontSize: 32, marginBottom: 10 } }, "\u26A0\uFE0F"),
+            React.createElement("div", { style: { fontWeight: 700, fontSize: 16, marginBottom: 8, color: C.textPrimary } }, title),
+            React.createElement("div", { style: { fontSize: 13, color: C.textSecondary, marginBottom: 18, lineHeight: 1.5 } }, message),
+            React.createElement("div", { style: { display: "flex", gap: 10 } },
+                React.createElement("button", { onClick: onCancel, style: { ...primaryBtn(C), flex: 1, background: "transparent", color: C.textSecondary, border: `1px solid ${C.border}` } }, "Cancel"),
+                React.createElement("button", { onClick: onConfirm, style: { ...primaryBtn(C), flex: 1, background: C.danger } }, "Delete")))));
+}
+function ModalShell({ C, title, onClose, children, footer }) {
+    return (React.createElement("div", { style: {
+            position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", zIndex: 250,
+            display: "flex", alignItems: "flex-end",
+        }, onClick: e => e.target === e.currentTarget && onClose() },
+        React.createElement("div", { style: {
+                background: C.card, borderRadius: "20px 20px 0 0", padding: 20, width: "100%",
+                maxHeight: "88vh", overflowY: "auto",
+            } },
+            React.createElement("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 } },
+                React.createElement("div", { style: { fontWeight: 700, fontSize: 16, color: C.textPrimary } }, title),
+                React.createElement("button", { onClick: onClose, style: { background: "transparent", border: "none", fontSize: 18, cursor: "pointer", color: C.textSecondary } }, "\u2715")),
+            children,
+            footer)));
+}
+// ─── Edit Sale Modal ──────────────────────────────────────────────────
+function EditSaleModal({ C, currency, sale, onSave, onClose }) {
+    const [type, setType] = React.useState(sale.type);
+    const [qty, setQty] = React.useState(sale.qty);
+    const [customSize, setCustomSize] = React.useState(sale.type === "custom" ? sale.containerSize.replace("L Custom", "") : "");
+    const [unitPrice, setUnitPrice] = React.useState(sale.unitPrice);
+    const [discountType, setDiscountType] = React.useState(sale.discountType || "none");
+    const [discountValue, setDiscountValue] = React.useState(sale.discountValue ? String(sale.discountValue) : "");
+    const [note, setNote] = React.useState(sale.note || "");
+    const [date, setDate] = React.useState(sale.date);
+    const subtotal = qty * unitPrice;
+    const discountAmount = discountType === "percent"
+        ? (subtotal * Math.min(Number(discountValue) || 0, 100)) / 100
+        : discountType === "flat" ? Math.min(Number(discountValue) || 0, subtotal) : 0;
+    const total = Math.max(subtotal - discountAmount, 0);
+    const save = () => {
+        onSave({
+            ...sale, type, qty: Number(qty), unitPrice: Number(unitPrice), subtotal, total,
+            discountType, discountValue: Number(discountValue) || 0, discountAmount,
+            containerSize: type === "20L" ? "20L Bucket" : type === "25L" ? "25L Jerrycan" : `${customSize}L Custom`,
+            note, date,
+        });
+    };
+    return (React.createElement(ModalShell, { C: C, title: "\u270F\uFE0F Edit Sale", onClose: onClose, footer: (React.createElement("div", { style: { display: "flex", gap: 10, marginTop: 16 } },
+            React.createElement("button", { onClick: onClose, style: { ...primaryBtn(C), flex: 1, background: "transparent", color: C.textSecondary, border: `1px solid ${C.border}` } }, "Cancel"),
+            React.createElement("button", { onClick: save, style: { ...primaryBtn(C), flex: 1 } }, "Save Changes"))) },
+        React.createElement("label", { style: labelStyle(C) }, "Date"),
+        React.createElement("input", { style: { ...inputStyle(C), marginBottom: 10 }, type: "date", value: date, max: today(), onChange: e => setDate(e.target.value) }),
+        React.createElement("label", { style: labelStyle(C) }, "Container Type"),
+        React.createElement("div", { style: { display: "flex", gap: 8, marginBottom: 10 } }, [{ id: "20L", label: "20L" }, { id: "25L", label: "25L" }, { id: "custom", label: "Custom" }].map(t => (React.createElement(FilterPill, { key: t.id, active: type === t.id, C: C, onClick: () => setType(t.id) }, t.label)))),
+        type === "custom" && (React.createElement(React.Fragment, null,
+            React.createElement("label", { style: labelStyle(C) }, "Container Size (L)"),
+            React.createElement("input", { style: { ...inputStyle(C), marginBottom: 10 }, type: "number", value: customSize, onChange: e => setCustomSize(e.target.value) }))),
+        React.createElement("label", { style: labelStyle(C) },
+            "Unit Price (",
+            currency,
+            ")"),
+        React.createElement("input", { style: { ...inputStyle(C), marginBottom: 10 }, type: "number", value: unitPrice, onChange: e => setUnitPrice(e.target.value) }),
+        React.createElement("label", { style: labelStyle(C) }, "Quantity"),
+        React.createElement("div", { style: { display: "flex", gap: 10, alignItems: "center", marginBottom: 10 } },
+            React.createElement("button", { onClick: () => setQty(q => Math.max(1, q - 1)), style: qtyBtn(C) }, "\u2212"),
+            React.createElement("input", { style: { ...inputStyle(C), textAlign: "center", flex: 1 }, type: "number", value: qty, onChange: e => setQty(Math.max(1, Number(e.target.value))) }),
+            React.createElement("button", { onClick: () => setQty(q => q + 1), style: qtyBtn(C) }, "+")),
+        React.createElement("label", { style: labelStyle(C) }, "Discount"),
+        React.createElement("div", { style: { display: "flex", gap: 8, marginBottom: 10 } },
+            React.createElement(FilterPill, { active: discountType === "none", C: C, onClick: () => { setDiscountType("none"); setDiscountValue(""); } }, "None"),
+            React.createElement(FilterPill, { active: discountType === "percent", C: C, onClick: () => { setDiscountType("percent"); setDiscountValue(""); } }, "% Off"),
+            React.createElement(FilterPill, { active: discountType === "flat", C: C, onClick: () => { setDiscountType("flat"); setDiscountValue(""); } },
+                currency,
+                " Off")),
+        discountType !== "none" && (React.createElement("input", { style: { ...inputStyle(C), marginBottom: 10 }, type: "number", value: discountValue, onChange: e => setDiscountValue(e.target.value), placeholder: discountType === "percent" ? "e.g. 10" : "e.g. 50" })),
+        React.createElement("label", { style: labelStyle(C) }, "Note"),
+        React.createElement("input", { style: { ...inputStyle(C), marginBottom: 14 }, value: note, onChange: e => setNote(e.target.value) }),
+        React.createElement("div", { style: { background: `${C.primary}12`, borderRadius: 12, padding: "12px 16px" } },
+            React.createElement("div", { style: { display: "flex", justifyContent: "space-between" } },
+                React.createElement("span", { style: { fontSize: 13, color: C.textSecondary } }, "Subtotal"),
+                React.createElement("span", { style: { fontSize: 13, fontWeight: 600 } }, fmt(subtotal, currency))),
+            discountAmount > 0 && (React.createElement("div", { style: { display: "flex", justifyContent: "space-between", marginTop: 4 } },
+                React.createElement("span", { style: { fontSize: 13, color: C.accent } }, "Discount"),
+                React.createElement("span", { style: { fontSize: 13, fontWeight: 600, color: C.accent } },
+                    "\u2212 ",
+                    fmt(discountAmount, currency)))),
+            React.createElement("div", { style: { display: "flex", justifyContent: "space-between", marginTop: 6, paddingTop: 6, borderTop: `1px solid ${C.border}` } },
+                React.createElement("span", { style: { fontWeight: 700 } }, "Total"),
+                React.createElement("span", { style: { fontWeight: 800, fontSize: 18, color: C.primary } }, fmt(total, currency))))));
+}
+// ─── Edit Expense Modal ───────────────────────────────────────────────
+function EditExpenseModal({ C, currency, expense, onSave, onClose }) {
+    const [category, setCategory] = React.useState(expense.category);
+    const [amount, setAmount] = React.useState(expense.amount);
+    const [desc, setDesc] = React.useState(expense.desc || "");
+    const [date, setDate] = React.useState(expense.date);
+    const save = () => onSave({ ...expense, category, amount: Number(amount), desc, date });
+    return (React.createElement(ModalShell, { C: C, title: "\u270F\uFE0F Edit Expense", onClose: onClose, footer: (React.createElement("div", { style: { display: "flex", gap: 10, marginTop: 16 } },
+            React.createElement("button", { onClick: onClose, style: { ...primaryBtn(C), flex: 1, background: "transparent", color: C.textSecondary, border: `1px solid ${C.border}` } }, "Cancel"),
+            React.createElement("button", { onClick: save, style: { ...primaryBtn(C), flex: 1, background: C.danger } }, "Save Changes"))) },
+        React.createElement("label", { style: labelStyle(C) }, "Date"),
+        React.createElement("input", { style: { ...inputStyle(C), marginBottom: 10 }, type: "date", value: date, max: today(), onChange: e => setDate(e.target.value) }),
+        React.createElement("label", { style: labelStyle(C) }, "Category"),
+        React.createElement("div", { style: { display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 12 } }, EXPENSE_CATEGORIES.map(cat => (React.createElement(FilterPill, { key: cat, active: category === cat, C: C, onClick: () => setCategory(cat) }, cat)))),
+        React.createElement("label", { style: labelStyle(C) },
+            "Amount (",
+            currency,
+            ")"),
+        React.createElement("input", { style: { ...inputStyle(C), marginBottom: 10 }, type: "number", value: amount, onChange: e => setAmount(e.target.value) }),
+        React.createElement("label", { style: labelStyle(C) }, "Description"),
+        React.createElement("input", { style: { ...inputStyle(C), marginBottom: 6 }, value: desc, onChange: e => setDesc(e.target.value) })));
+}
+// ─── Edit Customer Modal ──────────────────────────────────────────────
+function EditCustomerModal({ C, currency, customer, onSave, onClose }) {
+    const [name, setName] = React.useState(customer.name);
+    const [phone, setPhone] = React.useState(customer.phone || "");
+    const [container, setContainer] = React.useState(customer.container);
+    const [qty, setQty] = React.useState(customer.qty);
+    const [amount, setAmount] = React.useState(customer.amount);
+    const [date, setDate] = React.useState(customer.date);
+    const save = () => onSave({ ...customer, name, phone, container, qty: Number(qty), amount: Number(amount), date });
+    return (React.createElement(ModalShell, { C: C, title: "\u270F\uFE0F Edit Customer", onClose: onClose, footer: (React.createElement("div", { style: { display: "flex", gap: 10, marginTop: 16 } },
+            React.createElement("button", { onClick: onClose, style: { ...primaryBtn(C), flex: 1, background: "transparent", color: C.textSecondary, border: `1px solid ${C.border}` } }, "Cancel"),
+            React.createElement("button", { onClick: save, style: { ...primaryBtn(C), flex: 1 } }, "Save Changes"))) },
+        React.createElement("label", { style: labelStyle(C) }, "Date"),
+        React.createElement("input", { style: { ...inputStyle(C), marginBottom: 10 }, type: "date", value: date, max: today(), onChange: e => setDate(e.target.value) }),
+        React.createElement("label", { style: labelStyle(C) }, "Full Name"),
+        React.createElement("input", { style: { ...inputStyle(C), marginBottom: 10 }, value: name, onChange: e => setName(e.target.value) }),
+        React.createElement("label", { style: labelStyle(C) }, "Phone Number"),
+        React.createElement("input", { style: { ...inputStyle(C), marginBottom: 10 }, value: phone, onChange: e => setPhone(e.target.value) }),
+        React.createElement("label", { style: labelStyle(C) }, "Container Type"),
+        React.createElement("select", { style: { ...inputStyle(C), marginBottom: 10 }, value: container, onChange: e => setContainer(e.target.value) }, ["20L Bucket", "25L Jerrycan", "Custom"].map(c => React.createElement("option", { key: c }, c))),
+        React.createElement("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 } },
+            React.createElement("div", null,
+                React.createElement("label", { style: labelStyle(C) }, "Quantity"),
+                React.createElement("input", { style: inputStyle(C), type: "number", value: qty, onChange: e => setQty(e.target.value) })),
+            React.createElement("div", null,
+                React.createElement("label", { style: labelStyle(C) },
+                    "Amount Paid (",
+                    currency,
+                    ")"),
+                React.createElement("input", { style: inputStyle(C), type: "number", value: amount, onChange: e => setAmount(e.target.value) })))));
+}
+// ─── Settings Modal ───────────────────────────────────────────────────
+function SettingsModal({ C, db, persist, onClose, showToast }) {
+    const [s, setS] = React.useState({ ...db.settings });
+    const save = () => {
+        persist({ ...db, settings: s });
+        showToast("✅ Settings saved!");
+        onClose();
+    };
+    const clearAll = () => {
+        if (confirm("⚠️ This will DELETE all sales, expenses, and customer records. Are you sure?")) {
+            persist({ sales: [], expenses: [], customers: [], settings: db.settings });
+            showToast("All data cleared");
+            onClose();
+        }
+    };
+    return (React.createElement("div", { style: {
+            position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", zIndex: 200,
+            display: "flex", alignItems: "flex-end",
+        }, onClick: e => e.target === e.currentTarget && onClose() },
+        React.createElement("div", { style: {
+                background: C.card, borderRadius: "20px 20px 0 0", padding: 20, width: "100%",
+                maxHeight: "85vh", overflowY: "auto",
+            } },
+            React.createElement("div", { style: { fontWeight: 700, fontSize: 16, marginBottom: 16, color: C.textPrimary } }, "\u2699\uFE0F Settings"),
+            [
+                { label: "Business Name", key: "businessName", type: "text" },
+                { label: "20L Bucket Price (₦)", key: "price20L", type: "number" },
+                { label: "25L Jerrycan Price (₦)", key: "price25L", type: "number" },
+                { label: "Currency Symbol", key: "currency", type: "text" },
+            ].map(f => (React.createElement("div", { key: f.key, style: { marginBottom: 12 } },
+                React.createElement("label", { style: labelStyle(C) }, f.label),
+                React.createElement("input", { style: inputStyle(C), type: f.type, value: s[f.key], onChange: e => setS(p => ({ ...p, [f.key]: f.type === "number" ? Number(e.target.value) : e.target.value })) })))),
+            React.createElement("label", { style: labelStyle(C) }, "Theme"),
+            React.createElement("div", { style: { display: "flex", gap: 8, marginBottom: 20 } }, ["light", "dark"].map(t => (React.createElement("button", { key: t, onClick: () => setS(p => ({ ...p, theme: t })), style: {
+                    flex: 1, padding: 10, borderRadius: 10, border: `1.5px solid ${s.theme === t ? C.primary : C.border}`,
+                    background: s.theme === t ? `${C.primary}20` : C.card, cursor: "pointer",
+                    color: s.theme === t ? C.primary : C.textSecondary, fontWeight: 600,
+                } }, t === "light" ? "☀️ Light" : "🌙 Dark")))),
+            React.createElement("button", { onClick: save, style: { ...primaryBtn(C), marginBottom: 10 } }, "Save Settings"),
+            React.createElement("button", { onClick: clearAll, style: { ...primaryBtn(C), background: C.danger } }, "\uD83D\uDDD1\uFE0F Clear All Data"),
+            React.createElement("button", { onClick: onClose, style: { ...primaryBtn(C), background: "transparent", color: C.textSecondary, border: `1px solid ${C.border}`, marginTop: 8 } }, "Cancel"))));
+}
+// ─── Shared Styles ────────────────────────────────────────────────────
+const card = (C) => ({
+    background: C.card, borderRadius: 16, padding: 16, marginBottom: 12,
+    boxShadow: "0 2px 10px rgba(0,77,182,0.07)", border: `1px solid ${C.border}`,
+});
+const inputStyle = (C) => ({
+    width: "100%", padding: "10px 12px", borderRadius: 10,
+    border: `1.5px solid ${C.border}`, background: C.surface,
+    color: C.textPrimary, fontSize: 14, outline: "none",
+});
+const labelStyle = (C) => ({
+    display: "block", fontSize: 11, fontWeight: 600,
+    color: C.textSecondary, marginBottom: 4, textTransform: "uppercase", letterSpacing: 0.5,
+});
+const primaryBtn = (C) => ({
+    width: "100%", padding: "13px", borderRadius: 12, border: "none",
+    background: C.primary, color: "#fff", fontWeight: 700, fontSize: 14,
+    cursor: "pointer", transition: "opacity 0.2s",
+});
+const qtyBtn = (C) => ({
+    width: 44, height: 44, borderRadius: 10, border: `1.5px solid ${C.border}`,
+    background: C.surface, color: C.primary, fontWeight: 700, fontSize: 20,
+    cursor: "pointer", flexShrink: 0,
+});
+const iconActionBtn = (C) => ({
+    width: 30, height: 30, borderRadius: 8, border: `1px solid ${C.border}`,
+    background: C.surface, fontSize: 13, cursor: "pointer", flexShrink: 0,
+    display: "flex", alignItems: "center", justifyContent: "center",
+});
+// Mount App
+(function mount() {
+    try {
+        const _root = document.getElementById('root');
+        ReactDOM.createRoot(_root).render(React.createElement(App));
+        const obs = new MutationObserver(function () {
+            if (_root.childElementCount > 0) {
+                const s = document.getElementById('splash');
+                if (s) {
+                    s.classList.add('out');
+                    setTimeout(function () { s.remove(); }, 450);
+                }
+                obs.disconnect();
+            }
+        });
+        obs.observe(_root, { childList: true, subtree: true });
+        // Fallback: hide splash after 5s regardless
+        setTimeout(function () {
+            const s = document.getElementById('splash');
+            if (s) {
+                s.classList.add('out');
+                setTimeout(function () { s.remove(); }, 450);
+            }
+        }, 5000);
+    }
+    catch (err) {
+        const s = document.getElementById('splash');
+        if (s)
+            s.remove();
+        document.getElementById('root').innerHTML =
+            '<div style="padding:24px;font-family:sans-serif">' +
+                '<div style="font-size:28px;margin-bottom:12px">⚠️</div>' +
+                '<div style="font-weight:700;font-size:16px;color:#EF476F;margin-bottom:8px">App failed to start</div>' +
+                '<pre style="font-size:11px;background:#f0f0f0;padding:12px;border-radius:8px;white-space:pre-wrap;color:#333">' +
+                err.message + '\n\n' + (err.stack || '') +
+                '</pre></div>';
+    }
+})();
+
+
+// ── Mount ─────────────────────────────────────────────────────────────
+(function() {
+  var root = document.getElementById('root');
+  ReactDOM.createRoot(root).render(React.createElement(App));
+
+  // Hide splash once first child appears
+  var obs = new MutationObserver(function() {
+    if (root.childElementCount > 0) { hideSplash(); obs.disconnect(); }
+  });
+  obs.observe(root, { childList: true, subtree: true });
+
+  // Hard fallback after 4s
+  setTimeout(hideSplash, 4000);
+})();
+
+} catch(err) {
+  showError(err.message, err.stack);
+}
+
+// ── Service Worker (caches this file for offline use) ─────────────────
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', function() {
+    navigator.serviceWorker.register('sw.js').catch(function(){});
+  });
+}
+</script>
+
+</body>
+</html>
